@@ -1,12 +1,12 @@
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-
-import pandas as pd
-import pytest
 
 from core.analysis import DataAnalyzer
 from core.cleaning import DataCleaner
@@ -48,32 +48,37 @@ def test_analyzer_computes_stats_correlation_and_outliers():
     assert "Speed" in stats.index
     assert not corr.empty
     assert not outliers.empty
-    assert int(outliers.loc[outliers["column"] == "Speed", "outlier_count"].iloc[0]) >= 1
+
+    speed_row = outliers.loc[outliers["column"] == "Speed"].iloc[0]
+    assert int(speed_row["outlier_count"]) == 1
 
 
 def test_loader_rejects_missing_and_non_csv_files(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
-        load_robot_data("data/does_not_exist.csv")
+        load_robot_data(ROOT_DIR / "data" / "does_not_exist.csv")
 
     txt_file = tmp_path / "sample.txt"
     txt_file.write_text("hello", encoding="utf-8")
+
     with pytest.raises(ValueError, match="Only .csv files"):
         load_robot_data(txt_file)
 
 
 def test_full_pipeline_if_dataset_present():
-    csv_path = Path("data/automation_robots_performance.csv")
+    csv_path = ROOT_DIR / "data" / "automation_robots_performance.csv"
     if not csv_path.exists():
         pytest.skip("Dataset CSV not present in data/")
 
     pipeline = RobotPerformancePipeline(
         file_source=csv_path,
-        target_col="Maintenance_Required",
+        target_col="Maintenance Required",
         task_type="classification",
     )
+
     results = pipeline.run_data_and_analysis()
     model_results = pipeline.run_model()
 
     assert results["cleaned_shape"][0] > 0
     assert "metrics" in model_results
     assert "accuracy" in model_results["metrics"]
+    assert len(model_results["predictions"]) == len(model_results["y_test"])
