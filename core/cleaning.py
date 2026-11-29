@@ -30,6 +30,16 @@ class DataCleaner(BaseProcessor):
         logger.info("Removed %d duplicate rows.", removed)
         return self
 
+    def convert_types(self) -> "DataCleaner":
+        for col in self.df.columns:
+            if self.df[col].dtype == "object":
+                converted = pd.to_numeric(self.df[col], errors="coerce")
+                # Convert only if at least half of non-null values parse as numeric
+                non_null = self.df[col].notna().sum()
+                if non_null > 0 and converted.notna().sum() / non_null >= 0.5:
+                    self.df[col] = converted
+        return self
+
     def handle_missing_values(self) -> "DataCleaner":
         missing_before = int(self.df.isna().sum().sum())
         num_cols = self.df.select_dtypes(include="number").columns
@@ -37,7 +47,9 @@ class DataCleaner(BaseProcessor):
 
         for col in num_cols:
             if self.df[col].isna().any():
-                self.df[col] = self.df[col].fillna(self.df[col].median())
+                median_val = self.df[col].median()
+                fill_val = median_val if pd.notna(median_val) else 0.0
+                self.df[col] = self.df[col].fillna(fill_val)
 
         for col in cat_cols:
             if self.df[col].isna().any():
@@ -47,13 +59,6 @@ class DataCleaner(BaseProcessor):
 
         self.report["missing_values_filled"] = missing_before
         logger.info("Filled %d missing values.", missing_before)
-        return self
-
-    def convert_types(self) -> "DataCleaner":
-        for col in self.df.columns:
-            if self.df[col].dtype == "object":
-                converted = pd.to_numeric(self.df[col], errors="ignore")
-                self.df[col] = converted
         return self
 
     def clean_basic(self) -> pd.DataFrame:
@@ -69,8 +74,13 @@ class DataCleaner(BaseProcessor):
         y = self.df[target_col]
         X = self.df.drop(columns=[target_col])
 
-        # Drop high-cardinality ID columns if present
-        id_cols = [c for c in X.columns if "id" in c.lower()]
+        # Drop obvious ID columns without accidentally dropping unrelated features containing 'id'
+        id_cols = [
+            c for c in X.columns
+            if c.lower() == "id"
+            or c.lower().endswith("_id")
+            or c.lower().startswith("id_")
+        ]
         if id_cols:
             X = X.drop(columns=id_cols)
 

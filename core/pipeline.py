@@ -12,20 +12,31 @@ logger = logging.getLogger(__name__)
 class RobotPerformancePipeline:
     """Orchestrates data loading, cleaning, exploratory analysis, and model training."""
 
-    def __init__(self, file_source, target_col: str, task_type: str = "classification"):
+    def __init__(
+        self,
+        file_source,
+        target_col: str,
+        task_type: str = "classification",
+    ):
         self.file_source = file_source
         self.target_col = target_col
         self.task_type = task_type
+
         self.raw_df: pd.DataFrame | None = None
         self.cleaned_df: pd.DataFrame | None = None
         self.cleaner: DataCleaner | None = None
 
     def run_data_and_analysis(self) -> dict:
+        if not self.target_col or not str(self.target_col).strip():
+            raise ValueError("A valid target column name must be provided.")
+
         self.raw_df = load_robot_data(self.file_source)
         self.cleaner = DataCleaner(self.raw_df)
         self.cleaned_df = self.cleaner.clean_basic()
 
         analyzer = DataAnalyzer(self.cleaned_df)
+        logger.info("Completed data loading, cleaning, and exploratory analysis.")
+
         return {
             "raw_shape": self.raw_df.shape,
             "cleaned_shape": self.cleaned_df.shape,
@@ -41,4 +52,14 @@ class RobotPerformancePipeline:
 
         X, y = self.cleaner.encode_and_scale(target_col=self.target_col)
         trainer = RobotModelTrainer(task_type=self.task_type)
-        return trainer.train_and_evaluate(X, y)
+        result = trainer.train_and_evaluate(X, y)
+        logger.info("Completed model training and evaluation.")
+        return result
+
+    def run_all(self) -> dict:
+        analysis_results = self.run_data_and_analysis()
+        model_results = self.run_model()
+        return {
+            **analysis_results,
+            "model_results": model_results,
+        }
